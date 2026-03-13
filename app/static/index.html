@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Meeting Notes Summarizer</title>
+  <style>
+    :root {
+      --bg: #0d0f14;
+      --surface: rgba(255,255,255,0.03);
+      --border: rgba(255,255,255,0.08);
+      --accent: #8b5cf6;
+      --accent-glow: rgba(139,92,246,0.4);
+      --accent2: #0ea5e9;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --green: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif; line-height: 1.6; }
+    body { min-height: 100vh; display: flex; flex-direction: column; }
+
+    /* Background orbs */
+    .orbs { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+    .orb { position: absolute; border-radius: 50%; filter: blur(100px); opacity: 0.15; }
+    .orb-1 { width: 500px; height: 500px; background: radial-gradient(circle, #8b5cf6, transparent 70%); top: -120px; left: -80px; animation: drift 18s ease-in-out infinite alternate; }
+    .orb-2 { width: 400px; height: 400px; background: radial-gradient(circle, #0ea5e9, transparent 70%); bottom: -80px; right: -60px; animation: drift 22s ease-in-out infinite alternate-reverse; }
+    @keyframes drift { from { transform: translate(0,0); } to { transform: translate(30px,20px); } }
+
+    header {
+      position: sticky; top: 0; z-index: 100;
+      padding: 1rem 2rem;
+      background: rgba(13,15,20,0.85);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .logo {
+      font-weight: 700; font-size: 1rem;
+      background: linear-gradient(to right, var(--accent), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      text-decoration: none;
+    }
+    .by { font-size: 0.85rem; color: var(--muted); }
+    .by a { color: var(--accent); text-decoration: none; }
+    .by a:hover { text-decoration: underline; }
+
+    main { flex: 1; z-index: 1; position: relative; max-width: 860px; margin: 0 auto; padding: 3rem 1.5rem; width: 100%; }
+
+    .hero { text-align: center; margin-bottom: 3rem; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      padding: 0.3rem 0.9rem; border-radius: 2rem; font-size: 0.8rem; font-weight: 600;
+      background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.3); color: var(--accent);
+      margin-bottom: 1.25rem;
+    }
+    h1 { font-size: 2.5rem; line-height: 1.2; margin-bottom: 0.75rem; letter-spacing: -0.03em; }
+    .gradient { background: linear-gradient(to right, var(--accent), var(--accent2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .subtitle { color: var(--muted); font-size: 1.05rem; max-width: 540px; margin: 0 auto; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      padding: 1.75rem;
+      margin-bottom: 1.5rem;
+    }
+    .card label { display: block; font-weight: 600; margin-bottom: 0.75rem; font-size: 0.95rem; }
+    .card label span { color: var(--muted); font-weight: 400; font-size: 0.85rem; margin-left: 0.4rem; }
+
+    textarea {
+      width: 100%; min-height: 200px; resize: vertical;
+      background: rgba(0,0,0,0.3); border: 1px solid var(--border);
+      border-radius: 0.6rem; padding: 1rem; color: var(--text);
+      font-family: inherit; font-size: 0.95rem; line-height: 1.6;
+      transition: border-color 0.2s;
+    }
+    textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(139,92,246,0.15); }
+    textarea::placeholder { color: #475569; }
+
+    .sample-btn {
+      margin-top: 0.75rem; background: none; border: 1px solid var(--border);
+      color: var(--muted); padding: 0.4rem 0.9rem; border-radius: 0.4rem;
+      font-size: 0.82rem; cursor: pointer; transition: all 0.2s;
+    }
+    .sample-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .submit-btn {
+      width: 100%; padding: 0.85rem;
+      background: var(--accent); color: white; border: none;
+      border-radius: 0.6rem; font-size: 1rem; font-weight: 600;
+      cursor: pointer; transition: all 0.2s; margin-top: 1rem;
+      display: flex; align-items: center; justify-content: center; gap: 0.5rem;
+    }
+    .submit-btn:hover:not(:disabled) { background: #7c3aed; box-shadow: 0 0 20px var(--accent-glow); }
+    .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .spinner {
+      width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: white; border-radius: 50%;
+      animation: spin 0.7s linear infinite; display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .error-msg {
+      display: none; background: rgba(239,68,68,0.1);
+      border: 1px solid rgba(239,68,68,0.3); border-radius: 0.6rem;
+      padding: 0.9rem 1rem; color: #fca5a5; font-size: 0.9rem; margin-top: 1rem;
+    }
+
+    /* Results */
+    #results { display: none; }
+    .results-header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.5rem; }
+    .results-header h2 { font-size: 1.4rem; }
+    .done-badge {
+      display: flex; align-items: center; gap: 0.4rem;
+      background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3);
+      color: var(--green); padding: 0.25rem 0.75rem; border-radius: 2rem; font-size: 0.8rem; font-weight: 600;
+    }
+    .dot { width: 7px; height: 7px; background: var(--green); border-radius: 50%; }
+
+    .section-label {
+      font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--accent); margin-bottom: 0.75rem;
+    }
+    .summary-text { color: var(--muted); line-height: 1.75; font-size: 0.97rem; }
+
+    .topics { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .topic-tag {
+      padding: 0.3rem 0.8rem;
+      background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.25);
+      border-radius: 2rem; font-size: 0.82rem; font-weight: 600; color: var(--accent);
+    }
+
+    .decisions-list { list-style: none; display: flex; flex-direction: column; gap: 0.6rem; }
+    .decisions-list li {
+      display: flex; align-items: flex-start; gap: 0.75rem;
+      color: var(--muted); font-size: 0.95rem; line-height: 1.6;
+    }
+    .decisions-list li::before {
+      content: '✓'; color: var(--green); font-weight: 700;
+      margin-top: 0.05rem; flex-shrink: 0;
+    }
+
+    .actions-grid { display: flex; flex-direction: column; gap: 0.75rem; }
+    .action-item {
+      background: rgba(0,0,0,0.2); border: 1px solid var(--border);
+      border-radius: 0.6rem; padding: 0.9rem 1rem;
+      display: grid; grid-template-columns: 1fr auto; gap: 0.4rem 1rem; align-items: start;
+    }
+    .action-task { color: var(--text); font-size: 0.95rem; grid-column: 1 / -1; }
+    .action-meta { font-size: 0.8rem; color: var(--muted); display: flex; gap: 1rem; flex-wrap: wrap; }
+    .action-meta span { display: flex; align-items: center; gap: 0.3rem; }
+    .meta-label { color: #475569; }
+
+    .reset-btn {
+      margin-top: 1.5rem; background: none; border: 1px solid var(--border);
+      color: var(--muted); padding: 0.55rem 1.2rem; border-radius: 0.5rem;
+      font-size: 0.9rem; cursor: pointer; transition: all 0.2s;
+    }
+    .reset-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    footer {
+      z-index: 1; position: relative; padding: 1.5rem 2rem; text-align: center;
+      border-top: 1px solid var(--border); font-size: 0.85rem; color: #475569;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 600px) {
+      h1 { font-size: 1.8rem; }
+      .action-meta { flex-direction: column; gap: 0.3rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="orbs">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+  </div>
+
+  <header>
+    <span class="logo">AI Meeting Notes Summarizer</span>
+    <span class="by">by <a href="https://davidduchesne.dev" target="_blank">David Duchesne</a></span>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div class="badge">⚡ Powered by Claude AI</div>
+      <h1>Turn any transcript into<br><span class="gradient">structured notes</span></h1>
+      <p class="subtitle">Paste your meeting transcript and get a clean summary, decisions, action items, and key topics — in seconds.</p>
+    </div>
+
+    <div id="input-section">
+      <div class="card">
+        <label for="transcript">
+          Meeting Transcript
+          <span>Paste raw text, Zoom auto-captions, Google Meet transcripts, or any format</span>
+        </label>
+        <textarea id="transcript" placeholder="John: Alright, let's get started. The main thing we need to decide today is the launch date..."></textarea>
+        <button class="sample-btn" onclick="loadSample()">Load sample transcript</button>
+
+        <button class="submit-btn" id="submit-btn" onclick="summarize()">
+          <div class="spinner" id="spinner"></div>
+          <span id="btn-text">Summarize Meeting →</span>
+        </button>
+        <div class="error-msg" id="error-msg"></div>
+      </div>
+    </div>
+
+    <div id="results">
+      <div class="results-header">
+        <h2>Meeting Summary</h2>
+        <div class="done-badge"><div class="dot"></div> Done</div>
+      </div>
+
+      <div class="card">
+        <div class="section-label">Overview</div>
+        <p class="summary-text" id="summary-text"></p>
+      </div>
+
+      <div class="card">
+        <div class="section-label">Key Topics</div>
+        <div class="topics" id="topics-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-label">Decisions Made</div>
+        <ul class="decisions-list" id="decisions-list"></ul>
+      </div>
+
+      <div class="card">
+        <div class="section-label">Action Items</div>
+        <div class="actions-grid" id="actions-list"></div>
+      </div>
+
+      <button class="reset-btn" onclick="reset()">← Summarize another meeting</button>
+    </div>
+  </main>
+
+  <footer>
+    Built by <a href="https://davidduchesne.dev" target="_blank">David Duchesne</a> &mdash;
+    <a href="https://www.upwork.com/freelancers/~01d4b28aba613dc07d" target="_blank">Hire me on Upwork</a>
+  </footer>
+
+  <script>
+    const SAMPLE = `Sarah (PM): Okay everyone, let's get started. Today we need to finalize the Q2 roadmap and talk about the onboarding redesign.
+
+Marcus (Dev): Before we dive in — I want to flag that the API migration is taking longer than expected. We're probably looking at two extra weeks.
+
+Sarah: Got it. Does that push the June 15th launch?
+
+Marcus: It does. Realistically we're looking at July 1st for the full release.
+
+Sarah: Okay, let's make that the new official date. I'll update the stakeholders today. Marcus, can you send me a written summary of the blockers by Thursday?
+
+Marcus: Sure, I'll have that to you by Thursday EOD.
+
+Lisa (Design): On the onboarding redesign — I've finished the wireframes. I need dev feedback before I can move to high-fidelity mockups.
+
+Marcus: I can review them this week. Let's say Friday?
+
+Lisa: Perfect. One other thing — we decided to drop the social login feature for now to keep scope tight.
+
+Sarah: Agreed. Social login moves to Q3. Let's also schedule a stakeholder update call. Lisa, can you set that up for next week?
+
+Lisa: I'll send a calendar invite by tomorrow.
+
+Sarah: Great. Anything else? Okay, we're done. Thanks everyone.`;
+
+    function loadSample() {
+      document.getElementById('transcript').value = SAMPLE;
+    }
+
+    async function summarize() {
+      const transcript = document.getElementById('transcript').value.trim();
+      if (!transcript) { showError('Please paste a meeting transcript first.'); return; }
+
+      setLoading(true);
+      hideError();
+
+      try {
+        const res = await fetch('/summarize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transcript })
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || 'Something went wrong.');
+        }
+
+        const data = await res.json();
+        renderResults(data);
+      } catch (e) {
+        showError(e.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderResults(data) {
+      document.getElementById('summary-text').textContent = data.summary || 'No summary available.';
+
+      const topics = document.getElementById('topics-list');
+      topics.innerHTML = (data.key_topics || []).map(t => `<span class="topic-tag">${t}</span>`).join('');
+
+      const decisions = document.getElementById('decisions-list');
+      if (data.decisions && data.decisions.length > 0) {
+        decisions.innerHTML = data.decisions.map(d => `<li>${d}</li>`).join('');
+      } else {
+        decisions.innerHTML = '<li>No explicit decisions recorded.</li>';
+      }
+
+      const actions = document.getElementById('actions-list');
+      if (data.action_items && data.action_items.length > 0) {
+        actions.innerHTML = data.action_items.map(a => `
+          <div class="action-item">
+            <div class="action-task">${a.task}</div>
+            <div class="action-meta">
+              <span><span class="meta-label">Owner:</span> ${a.owner}</span>
+              <span><span class="meta-label">Deadline:</span> ${a.deadline}</span>
+            </div>
+          </div>`).join('');
+      } else {
+        actions.innerHTML = '<p style="color:var(--muted);font-size:0.9rem">No action items identified.</p>';
+      }
+
+      document.getElementById('input-section').style.display = 'none';
+      document.getElementById('results').style.display = 'block';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function reset() {
+      document.getElementById('input-section').style.display = 'block';
+      document.getElementById('results').style.display = 'none';
+    }
+
+    function setLoading(on) {
+      const btn = document.getElementById('submit-btn');
+      const spinner = document.getElementById('spinner');
+      const text = document.getElementById('btn-text');
+      btn.disabled = on;
+      spinner.style.display = on ? 'block' : 'none';
+      text.textContent = on ? 'Summarizing...' : 'Summarize Meeting →';
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('error-msg');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+    function hideError() {
+      document.getElementById('error-msg').style.display = 'none';
+    }
+  </script>
+</body>
+</html>
