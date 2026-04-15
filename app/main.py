@@ -33,6 +33,11 @@ Be concise and specific. Extract real information — do not invent anything not
 class TranscriptRequest(BaseModel):
     transcript: str
 
+@app.get("/health")
+async def health():
+    return {"ok": True}
+
+
 @app.post("/summarize")
 async def summarize(request: TranscriptRequest):
     if not request.transcript.strip():
